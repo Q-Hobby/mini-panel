@@ -174,6 +174,17 @@ func (s *Server) siteTab(w http.ResponseWriter, r *http.Request, ss webauth.Sess
 			v.BackupKeep = 7 // a helper from before the number could be chosen
 		}
 		v.Cloud = s.loadCloudText(T, row.Name)
+		v.BackupLocal = v.BackupKeep
+		var l struct {
+			Cloud bool
+			Local int
+		}
+		if s.listText(T, ctl.Request{Op: "backup.localinfo", Site: row.Name}, &l) == "" {
+			v.BackupCloud = l.Cloud
+			if l.Local >= 0 && l.Local <= v.BackupKeep {
+				v.BackupLocal = l.Local
+			}
+		}
 	case "wordpress":
 		if row.App != "wordpress" {
 			http.NotFound(w, r)

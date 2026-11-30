@@ -266,3 +266,52 @@ func TestStateOfMapsSystemctlAnswers(t *testing.T) {
 		}
 	}
 }
+
+func TestSliceMatchesTheBuildOn967MB(t *testing.T) {
+	// 40% of 967 MB is 386 MB; a service without a limit of its own gets a quarter: 96 MB (what mpn 1.2.6 printed).
+	if got := SliceMB(967, 40); got != 386 {
+		t.Fatalf("SliceMB = %d, want 386", got)
+	}
+	if got := DefaultMemoryMB(386); got != 96 {
+		t.Fatalf("DefaultMemoryMB = %d, want 96", got)
+	}
+	out, err := Slice(967, 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"MemoryMax=386M", "MemoryHigh=347M", "MemorySwapMax=96M", "Before=slices.target"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+}
+
+func TestSliceRefusesBadInput(t *testing.T) {
+	if _, err := Slice(0, 40); err == nil {
+		t.Error("an unknown memory size must be refused")
+	}
+	for _, p := range []int{0, 9, 91, 100} {
+		if ValidSlicePercent(p) == nil {
+			t.Errorf("%d percent must be refused", p)
+		}
+	}
+	if DefaultMemoryMB(40) != MinMemoryMB {
+		t.Error("the default never goes below the minimum")
+	}
+}
+
+func TestUnitUsesTheSliceAndTheDefaultLimit(t *testing.T) {
+	out, err := Unit(nodeSite(), Service{ID: 1, Name: "bot", Args: "bot.js", Enabled: true, LimitMB: 96})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Slice=mpn-bg.slice", "MemoryMax=96M", "MemorySwapMax=24M", "StartLimitBurst=5"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	own, _ := Unit(nodeSite(), Service{ID: 1, Name: "bot", Args: "bot.js", Enabled: true, MemoryMB: 200, LimitMB: 96})
+	if !strings.Contains(own, "MemoryMax=200M") {
+		t.Errorf("a limit of its own wins:\n%s", own)
+	}
+}

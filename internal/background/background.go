@@ -37,7 +37,74 @@ type Service struct {
 	Args     string `json:"args"`
 	Enabled  bool   `json:"enabled"`
 	MemoryMB int    `json:"memory_mb"`
-	State    string `json:"state,omitempty"`
+	// LimitMB is the limit a service without its own limit gets (DefaultMemoryMB of the slice). It is filled in when the
+	// unit is written or the tab is shown, and the store does not keep it.
+	LimitMB int    `json:"limit_mb,omitempty"`
+	State   string `json:"state,omitempty"`
+}
+
+// The slice that holds every background service of every site, so that together they stay inside one share of the memory.
+const (
+	SliceName      = "mpn-bg.slice"
+	SliceFile      = UnitDir + "/" + SliceName
+	DefaultPercent = 40 // share of the server's memory the services may use together
+	MinPercent     = 10
+	MaxPercent     = 90
+	defaultParts   = 4 // a service without its own limit gets this fraction of the slice
+)
+
+// ValidSlicePercent checks the share of memory for the whole slice.
+func ValidSlicePercent(p int) error {
+	if p < MinPercent || p > MaxPercent {
+		return fmt.Errorf("the share must be between %d and %d percent of the server's memory", MinPercent, MaxPercent)
+	}
+	return nil
+}
+
+// SliceMB is the memory limit of the slice: percent of the server's memory totalMB.
+func SliceMB(totalMB, percent int) int {
+	return totalMB * percent / 100
+}
+
+// DefaultMemoryMB is the limit of a service that has none of its own: a quarter of the slice, never below MinMemoryMB.
+func DefaultMemoryMB(sliceMB int) int {
+	if d := sliceMB / defaultParts; d > MinMemoryMB {
+		return d
+	}
+	return MinMemoryMB
+}
+
+// EffectiveMemoryMB is the limit that applies to a service: its own when set, otherwise the default of the slice
+// (defaultMB, 0 when the slice is not known).
+func EffectiveMemoryMB(ownMB, defaultMB int) int {
+	if ownMB > 0 {
+		return ownMB
+	}
+	return defaultMB
+}
+
+// Slice renders the unit file of the slice. MemoryMax is the hard cap of all services together, MemoryHigh starts to
+// slow them down before that, and swap use is held to a quarter of the cap.
+func Slice(totalMB, percent int) (string, error) {
+	if totalMB < 1 {
+		return "", fmt.Errorf("the memory of the server is not known")
+	}
+	if err := ValidSlicePercent(percent); err != nil {
+		return "", err
+	}
+	mb := SliceMB(totalMB, percent)
+	lines := []string{
+		"[Unit]",
+		"Description=Background services of the websites (Mini Panel)",
+		"Before=slices.target",
+		"",
+		"[Slice]",
+		fmt.Sprintf("MemoryHigh=%dM", mb*9/10),
+		fmt.Sprintf("MemoryMax=%dM", mb),
+		fmt.Sprintf("MemorySwapMax=%dM", mb/4),
+		"",
+	}
+	return strings.Join(lines, "\n"), nil
 }
 
 // Input is what the CLI reads on standard input for add and set. The arguments can hold secrets, so they never go in argv.
@@ -307,6 +374,8 @@ func Unit(s site.Site, svc Service) (string, error) {
 		"[Unit]",
 		"Description=Background service " + svc.Name + " of website " + s.Name,
 		"After=network.target",
+		"StartLimitIntervalSec=120",
+		"StartLimitBurst=5",
 	}
 	if s.Kind != site.PHP {
 		lines = append(lines, "After="+unit.Name(s), "Wants="+unit.Name(s))
@@ -327,8 +396,9 @@ func Unit(s site.Site, svc Service) (string, error) {
 		"PrivateTmp=yes",
 		"ProtectSystem=full",
 	)
-	if svc.MemoryMB > 0 {
-		lines = append(lines, fmt.Sprintf("MemoryMax=%dM", svc.MemoryMB))
+	lines = append(lines, "Slice="+SliceName)
+	if mb := EffectiveMemoryMB(svc.MemoryMB, svc.LimitMB); mb > 0 {
+		lines = append(lines, fmt.Sprintf("MemoryMax=%dM", mb), fmt.Sprintf("MemorySwapMax=%dM", mb/4))
 	}
 	lines = append(lines, "", "[Install]", "WantedBy=multi-user.target", "")
 	return strings.Join(lines, "\n"), nil

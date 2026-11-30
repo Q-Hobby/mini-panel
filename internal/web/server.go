@@ -413,7 +413,9 @@ type view struct {
 	DBRemote     *dbRemote
 	DBSet        *dbSetView
 	Backups      []backupRow
-	BackupKeep   int // how many backups of the site are kept
+	BackupKeep   int  // how many backups of the site are kept
+	BackupLocal  int  // how many of them stay on this server
+	BackupCloud  bool // the copy off the server is on, so the number on this server can be lower
 	SiteNames    []string
 	PHPVersions  []string
 	NodeVersions []string

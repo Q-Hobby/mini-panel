@@ -34,6 +34,8 @@ func runBackup(args []string) {
 		backupPrune(args[1:])
 	case "keep":
 		backupKeep(args[1:])
+	case "local":
+		backupLocal(args[1:])
 	case "seal":
 		backupSeal(args[1:])
 	default:
@@ -42,7 +44,7 @@ func runBackup(args []string) {
 }
 
 func backupUsage() {
-	fmt.Fprintln(os.Stderr, "usage: mpn backup <create|list|restore|prune|keep> [flags]   (create -h for the flags)")
+	fmt.Fprintln(os.Stderr, "usage: mpn backup <create|list|restore|prune|keep|local> [flags]   (create -h for the flags)")
 	os.Exit(2)
 }
 

@@ -340,3 +340,55 @@ func TestOnlyOneSyncRunsAtATime(t *testing.T) {
 		l3.Release()
 	}
 }
+
+func TestLocalExpiredKeepsTheOnlyCopy(t *testing.T) {
+	all := []string{"20261101-030000", "20261102-030000", "20261103-030000", "20261104-030000"}
+	onRemote := map[string]bool{"20261101-030000": true, "20261102-030000": false, "20261103-030000": true}
+	v := func(s string) bool { return onRemote[s] }
+	// keep 7, local 1: the newest stays; of the older ones only the verified ones go.
+	got := LocalExpired(all, 1, 7, v)
+	want := []string{"20261101-030000", "20261103-030000"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	// local 0: even the newest may go, but only when it is verified.
+	if got := LocalExpired(all, 0, 7, v); strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("local 0: got %v, want %v (the newest is not on the storage)", got, want)
+	}
+	onRemote["20261104-030000"] = true
+	if got := LocalExpired(all, 0, 7, v); len(got) != 3 || got[2] != "20261104-030000" {
+		t.Fatalf("local 0 with the newest verified: got %v", got)
+	}
+	// local equal to keep is the normal case: nothing extra is deleted.
+	if got := LocalExpired(all, 7, 7, v); got != nil {
+		t.Fatalf("local = keep must delete nothing, got %v", got)
+	}
+}
+
+func TestVerifiedChecksFilesAndSizes(t *testing.T) {
+	dir := t.TempDir()
+	stamp := "20261101-030000"
+	for n, c := range map[string]string{"files.tar.gz": "abcd", "MANIFEST": "m"} {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte(c), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dirOf := func(string) string { return dir }
+	m := newMem()
+	ctx := context.Background()
+	if ok, err := Verified(ctx, m, "blog", stamp, dirOf); err != nil || ok {
+		t.Fatalf("nothing uploaded: ok=%v err=%v", ok, err)
+	}
+	m.files["blog/"+stamp+"/files.tar.gz"] = []byte("abcd")
+	if ok, _ := Verified(ctx, m, "blog", stamp, dirOf); ok {
+		t.Fatal("MANIFEST is missing, so the copy is not complete")
+	}
+	m.files["blog/"+stamp+"/MANIFEST"] = []byte("m")
+	if ok, err := Verified(ctx, m, "blog", stamp, dirOf); err != nil || !ok {
+		t.Fatalf("complete copy: ok=%v err=%v", ok, err)
+	}
+	m.files["blog/"+stamp+"/files.tar.gz"] = []byte("abc") // cut off
+	if ok, _ := Verified(ctx, m, "blog", stamp, dirOf); ok {
+		t.Fatal("a file of the wrong size must not verify")
+	}
+}

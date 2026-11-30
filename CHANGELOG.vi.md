@@ -4,6 +4,23 @@ Mọi thay đổi đáng kể của Mini Panel được ghi ở đây. Số phi�
 
 Bản chính bằng tiếng Anh: [CHANGELOG.md](CHANGELOG.md). Có thêm bản [tiếng Trung](CHANGELOG.zh.md).
 
+## [1.2.6] - 2026-12-01
+
+### Thêm mới
+
+- **Đăng nhập nơi lưu trữ bằng trình duyệt.** Dropbox, OneDrive, Box, pCloud, Google Drive (token rclone) và các nơi lưu trữ khác đăng nhập qua trình duyệt không còn cần chạy `rclone authorize` trên máy tính của bạn. Tab Sao lưu hiện một liên kết đăng nhập; sau khi cho phép truy cập, dán địa chỉ (hoặc mã) mà nơi lưu trữ trả về, panel sẽ kết nối và kiểm tra. "Dùng app riêng" nhận client ID và secret của bạn, tốt hơn app mà mọi người dùng rclone cùng dùng chung. Vẫn có thể dán token tạo bằng `rclone authorize`. Lần đăng nhập đang dở có thể hủy, và tự hết hạn.
+- **Số bản giữ trên máy chủ.** Khi bật sao chép ra ngoài, tab Sao lưu có thêm số thứ hai, *Giữ trên máy chủ*, từ 0 đến số bản giữ ở nơi lưu trữ. Các bản vượt quá số này bị xóa khỏi máy chủ sau khi bản sao của từng bản trên nơi lưu trữ được kiểm tra đủ; bản nào không kiểm tra được thì được giữ lại. Lưu số này sẽ chạy ngay một lần sao chép, nên các bản cũ mất trong vài phút, không phải chờ đêm sau. `mpn backup local -site NAME -n 2 -apply` làm điều tương tự qua SSH.
+- **Phần bộ nhớ của dịch vụ nền.** Mọi dịch vụ nền của mọi website cộng lại dùng tối đa 40% bộ nhớ máy chủ (`mpn bg limit -percent 10..90` để đổi), để cơ sở dữ liệu và các website còn phần còn lại. Dịch vụ không có giới hạn riêng được một phần tư của phần này, và tab Dịch vụ nền ghi là "(mặc định)".
+
+### Thay đổi
+
+- Bộ cài tại `mpanel.biz/install.sh` chỉ tin `SHA256SUMS` sau khi chữ ký minisign của nó được kiểm tra bằng khóa phát hành, dùng `openssl` và không tải thêm gì. Thiếu hoặc sai chữ ký thì dừng và không cài gì; không quay về chỉ kiểm tra checksum.
+- Tab Sao lưu hiện hai số thành từng hàng, ô nhập và nút Lưu nằm bên phải.
+
+### Ghi chú khi nâng cấp
+
+- Các dịch vụ nền hiện có giữ nguyên tệp unit cho đến khi được ghi lại. Chạy `mpn bg sync -all` một lần sau khi cập nhật (hoặc sửa một dịch vụ trong tab Dịch vụ nền) để những dịch vụ chưa có giới hạn nhận mặc định của phần nói trên.
+
 ## [1.2.5] - 2026-11-27
 
 ### Thêm mới

@@ -16,7 +16,7 @@
       <td class="font-medium">{{.Name}}</td>
       <td class="max-w-md"><code class="block overflow-x-auto font-mono text-[13px] whitespace-pre">{{$.Bg.Runtime}} {{.Args}}</code></td>
       <td>{{if eq .State "active"}}<span class="badge-teal">{{T "bg.state.active"}}</span>{{else if eq .State "failed"}}<span class="badge-rose">{{T "bg.state.failed"}}</span>{{else if eq .State "inactive"}}<span class="badge-gray">{{T "bg.state.inactive"}}</span>{{else}}<span class="badge-gray">{{T "bg.state.unknown"}}</span>{{end}}</td>
-      <td class="whitespace-nowrap">{{if .MemoryMB}}{{T "bg.mb" .MemoryMB}}{{else}}{{T "bg.none"}}{{end}}</td>
+      <td class="whitespace-nowrap">{{if .MemoryMB}}{{T "bg.mb" .MemoryMB}}{{else if .LimitMB}}{{T "bg.mb.default" .LimitMB}}{{else}}{{T "bg.none"}}{{end}}</td>
       <td>{{if call $.Can "manage"}}<div class="flex flex-wrap items-center justify-end gap-3">
         <form method="post" action="/sites/{{$.Site.Name}}/background/{{.ID}}/toggle"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="on" value="{{if .Enabled}}0{{else}}1{{end}}"><button class="btn-sm">{{if .Enabled}}{{T "bg.disable"}}{{else}}{{T "bg.enable"}}{{end}}</button></form>
         <form method="post" action="/sites/{{$.Site.Name}}/background/{{.ID}}/restart"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-sm">{{T "bg.restart"}}</button></form>

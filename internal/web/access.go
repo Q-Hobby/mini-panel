@@ -125,13 +125,15 @@ var accessRules = map[string]rule{
 	"POST /sites/{name}/email/cf":            onPath(webauth.RoleManage),
 
 	// Cloud backups of one website (full). Connecting or configuring the storage account is server-wide.
-	"POST /sites/{name}/cloud/enable":     onPath(webauth.RoleFull),
-	"POST /sites/{name}/cloud/sync":       onPath(webauth.RoleFull),
-	"POST /sites/{name}/cloud/fetch":      onPath(webauth.RoleFull),
-	"POST /sites/{name}/cloud/connect":    adminOnly,
-	"POST /sites/{name}/cloud/configure":  adminOnly,
-	"POST /sites/{name}/cloud/finish":     adminOnly,
-	"POST /sites/{name}/cloud/disconnect": adminOnly,
+	"POST /sites/{name}/cloud/enable":       onPath(webauth.RoleFull),
+	"POST /sites/{name}/cloud/sync":         onPath(webauth.RoleFull),
+	"POST /sites/{name}/cloud/fetch":        onPath(webauth.RoleFull),
+	"POST /sites/{name}/cloud/connect":      adminOnly,
+	"POST /sites/{name}/cloud/configure":    adminOnly,
+	"POST /sites/{name}/cloud/finish":       adminOnly,
+	"POST /sites/{name}/cloud/oauth/start":  adminOnly,
+	"POST /sites/{name}/cloud/oauth/finish": adminOnly,
+	"POST /sites/{name}/cloud/disconnect":   adminOnly,
 
 	// Full: terminal, SSH/SFTP, SSL, domain, vhost.
 	"GET /sites/{name}/terminal":         onPath(webauth.RoleFull),
@@ -165,6 +167,7 @@ var accessRules = map[string]rule{
 	// Backups: create and keep are manage, restore is full, prune is server-wide.
 	"POST /backups/create":  onPost(webauth.RoleManage, "site"),
 	"POST /backups/keep":    onPost(webauth.RoleManage, "site"),
+	"POST /backups/local":   onPost(webauth.RoleManage, "site"),
 	"GET /backups/restore":  onQuery(webauth.RoleFull, "site"),
 	"POST /backups/restore": onPost(webauth.RoleFull, "site"),
 	"POST /backups/prune":   adminOnly,

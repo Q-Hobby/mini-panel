@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"time"
 
 	"mpn/internal/cloudprov"
 	"mpn/internal/cloudsync"
@@ -17,7 +18,7 @@ import (
 const mpnCloudPath = "/usr/local/bin/mpn-cloud"
 
 // delegatedCloud are the subcommands of "mpn cloud" that may talk to a storage through rclone.
-var delegatedCloud = map[string]bool{"configure": true, "sync": true, "list": true, "fetch": true}
+var delegatedCloud = map[string]bool{"configure": true, "oauth-start": true, "oauth-finish": true, "sync": true, "list": true, "fetch": true}
 
 // delegateCloud runs "mpn-cloud cloud <args>" in place of this command when the command needs rclone, and exits with its status.
 func delegateCloud(sub string, args []string) {
@@ -43,6 +44,14 @@ func openRclone(context.Context, cloudprov.Saved) (cloudsync.Remote, context.Con
 	return nil, nil
 }
 
-func configureRclone(context.Context, cloudprov.Settings) error {
+func configureRclone(context.Context, cloudprov.Settings, map[string]string) error {
 	return errors.New("this program is built without rclone; run the command through " + mpnCloudPath)
+}
+
+func oauthBegin(context.Context, cloudprov.Settings, time.Time) (cloudprov.OAuthPending, error) {
+	return cloudprov.OAuthPending{}, errors.New("this program is built without rclone; run the command through " + mpnCloudPath)
+}
+
+func oauthEnd(context.Context, cloudprov.OAuthPending, string) (cloudprov.Settings, map[string]string, error) {
+	return cloudprov.Settings{}, nil, errors.New("this program is built without rclone; run the command through " + mpnCloudPath)
 }

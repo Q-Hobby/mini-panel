@@ -4,6 +4,23 @@ All notable changes to Mini Panel are recorded here. Version numbers follow [Sem
 
 Translations: [Tiếng Việt](CHANGELOG.vi.md) · [中文](CHANGELOG.zh.md).
 
+## [1.2.6] - 2026-12-01
+
+### Added
+
+- **Sign in to storage through the browser.** Dropbox, OneDrive, Box, pCloud, Google Drive (rclone token) and the other storage that signs in through a browser no longer need `rclone authorize` on your own computer. The Backups tab shows a sign-in link; after you allow access, paste the address (or the code) the storage gives back and the panel connects and tests it. "Use your own app" takes your own client ID and secret, which is better than the app every rclone user shares. A token made with `rclone authorize` can still be pasted. A sign-in left half-done can be cancelled and expires by itself.
+- **Backups kept on this server.** With off-site copying on, the Backups tab has a second number, *Kept on this server*, from 0 to the number kept in the storage. Backups beyond it are deleted from the server once the copy of each one in the storage is checked in full; one that cannot be checked stays. Saving the number starts a copy at once, so the older backups go within minutes and not at the next night. `mpn backup local -site NAME -n 2 -apply` does the same over SSH.
+- **Memory share of background services.** All background services of all websites together may use at most 40% of the server's memory (`mpn bg limit -percent 10..90` changes it), so the database and the websites keep the rest. A service without a limit of its own gets a quarter of that share, and the Background tab shows it as "(default)".
+
+### Changed
+
+- The installer at `mpanel.biz/install.sh` trusts `SHA256SUMS` only after its minisign signature is checked with the release key, with `openssl` and nothing downloaded. A missing or wrong signature stops the install and nothing is installed; there is no fallback to the checksum alone.
+- The Backups tab shows the two numbers as rows with the field and the Save button on the right.
+
+### Upgrade notes
+
+- Existing background services keep their unit files until they are written again. Run `mpn bg sync -all` once after updating (or change a service in the Background tab) so that those without a limit get the default of the share above.
+
 ## [1.2.5] - 2026-11-27
 
 ### Added

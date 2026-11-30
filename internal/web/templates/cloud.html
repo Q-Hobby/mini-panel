@@ -59,6 +59,23 @@
     </div>
   </details>{{end}}
 
+  {{else if $c.OAuthPending}}{{$o := $c.OAuthPending}}
+  <div class="mt-5 max-w-3xl">
+    <h3 class="text-sm font-semibold">{{T "cld.oauth.title" $c.OAuthName}}</h3>
+    <ol class="mt-3 list-decimal space-y-2 pl-5 text-sm">
+      <li>{{T "cld.oauth.step1"}} <a class="btn-primary ml-1 inline-flex" href="{{$o.URL}}" target="_blank" rel="noopener noreferrer">{{T "cld.oauth.open" $c.OAuthName}}</a></li>
+      <li>{{if $o.CodeShown}}{{T "cld.oauth.step2.code"}}{{else}}{{T "cld.oauth.step2.url"}}{{end}}</li>
+    </ol>
+    {{if .Admin}}<form method="post" action="/sites/{{.Site.Name}}/cloud/oauth/finish" class="mt-4" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label for="cld-oauth-answer" class="label">{{if $o.CodeShown}}{{T "cld.oauth.answer.code"}}{{else}}{{T "cld.oauth.answer.url"}}{{end}}</label>
+      <input id="cld-oauth-answer" name="answer" class="field font-mono" maxlength="4096" spellcheck="false" autocapitalize="none" required placeholder="{{if $o.CodeShown}}sl.B…{{else}}http://localhost:53682/?state=…&amp;code=…{{end}}">
+      <p class="hint">{{T "cld.oauth.expires" $c.ExpiresText}}</p>
+      <div class="mt-4 flex flex-wrap gap-3"><button class="btn-primary">{{T "cld.oauth.finish"}}</button></div>
+    </form>
+    <form method="post" action="/sites/{{.Site.Name}}/cloud/disconnect" class="mt-3"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn-secondary">{{T "cld.cancel"}}</button></form>{{end}}
+  </div>
+
   {{else if $c.Pending}}
   <div class="mt-5 grid gap-x-10 gap-y-5 lg:grid-cols-2">
     <div>
@@ -105,6 +122,23 @@
     {{range $c.Forms}}{{$p := .}}
     <details class="group" name="cld-kind" data-cld-item="{{.Search}}">
       <summary class="flex cursor-pointer items-center justify-between gap-3 px-4 py-3"><span><span class="text-sm font-semibold">{{if .Generated}}{{.Name}}{{else}}{{T (printf "cld.kind.%s" .Type)}}{{end}}</span><span class="hint block">{{T .Desc}}</span></span><span class="text-muted-foreground group-open:rotate-90" aria-hidden="true">&rsaquo;</span></summary>
+      {{if .OAuth}}
+      <form method="post" action="/sites/{{$.Site.Name}}/cloud/oauth/start" class="border-t border-border p-4" autocomplete="off">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="type" value="{{.Type}}">
+        <p class="text-sm">{{T "cld.oauth.d" .Name}}</p>
+        {{if eq .Type "zoho"}}<div class="mt-3 max-w-xs"><label for="cld-zoho-region" class="label">Region</label><input id="cld-zoho-region" name="v_region" class="field font-mono" maxlength="8" spellcheck="false" autocapitalize="none" placeholder="com" required></div>{{end}}
+        <details class="mt-3"><summary class="hint mt-0 cursor-pointer">{{T "cld.oauth.own"}}</summary>
+        <div class="mt-3 grid gap-x-6 gap-y-4 lg:grid-cols-2">
+          <div><label for="cld-{{.Type}}-cid" class="label">{{T "cld.client.id"}} <span class="font-normal text-muted-foreground">({{T "cld.optional"}})</span></label><input id="cld-{{.Type}}-cid" name="v_client_id" class="field font-mono" maxlength="500" spellcheck="false" autocapitalize="none"></div>
+          <div><label for="cld-{{.Type}}-csec" class="label">{{T "cld.client.secret"}} <span class="font-normal text-muted-foreground">({{T "cld.optional"}})</span></label><input id="cld-{{.Type}}-csec" name="v_client_secret" type="password" autocomplete="new-password" class="field font-mono" maxlength="500" spellcheck="false" autocapitalize="none"></div>
+        </div>
+        <p class="hint">{{T "cld.oauth.own.d"}}</p>
+        </details>
+        <div class="mt-4"><button class="btn-primary">{{T "cld.oauth.start" .Name}}</button></div>
+      </form>
+      <details class="border-t border-border px-4 py-3"><summary class="hint mt-0 cursor-pointer">{{T "cld.oauth.manual"}}</summary>
+      {{end}}
       <form method="post" action="/sites/{{$.Site.Name}}/cloud/configure" class="border-t border-border p-4" autocomplete="off">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
         <input type="hidden" name="type" value="{{.Type}}">
@@ -136,6 +170,7 @@
         <p class="hint">{{T "cld.test.d"}}</p>
         <div class="mt-4"><button class="btn-primary">{{T "cld.configure"}}</button></div>
       </form>
+      {{if .OAuth}}</details>{{end}}
     </details>
     {{end}}
     <p class="px-4 py-3 text-sm text-muted-foreground" data-cld-empty hidden>{{T "cld.search.none"}}</p>

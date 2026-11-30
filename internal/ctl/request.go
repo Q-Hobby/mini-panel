@@ -98,6 +98,7 @@ type Request struct {
 	CloudClientID string              `json:"cloud_client_id,omitempty"` // cloud.connect
 	CloudSecret   string              `json:"cloud_secret,omitempty"`    // cloud.connect
 	CloudOn       bool                `json:"cloud_on,omitempty"`        // cloud.enable: the site is copied
+	OAuthAnswer   string              `json:"oauth_answer,omitempty"`    // cloud.oauthfinish: the address or code pasted
 	CloudStorage  *cloudprov.Settings `json:"cloud_storage,omitempty"`   // cloud.configure: S3, B2, SFTP, WebDAV or FTP
 	// app.install: the application to download and set up in a PHP site, and for WordPress the details of the first administrator.
 	// The password of the administrator is made by mpn and shown once; it is never sent here.
@@ -196,6 +197,14 @@ func (r Request) Stdin() string {
 			ClientSecret string `json:"client_secret"`
 		}{r.CloudClientID, r.CloudSecret})
 		return string(b)
+	case r.Op == "cloud.oauthstart" && r.CloudStorage != nil:
+		b, _ := json.Marshal(r.CloudStorage)
+		return string(b)
+	case r.Op == "cloud.oauthfinish":
+		b, _ := json.Marshal(struct {
+			Answer string `json:"answer"`
+		}{r.OAuthAnswer})
+		return string(b)
 	case r.Op == "cloud.configure" && r.CloudStorage != nil:
 		b, _ := json.Marshal(r.CloudStorage)
 		return string(b)
@@ -226,7 +235,7 @@ var writes = map[string]bool{
 	"security.waf": true, "security.f2b": true, "security.unban": true, // ModSecurity with the OWASP rules, and fail2ban
 	"security.cloudflare": true,                                                // the visitor's address from CF-Connecting-IP on Cloudflare's connections
 	"panel.ssl":           true, "panel.sslcustom": true, "panel.ssloff": true, // the certificate of the panel and of the database browser
-	"cloud.connect": true, "cloud.finish": true, "cloud.disconnect": true, "cloud.enable": true, "cloud.sync": true, "cloud.fetch": true, // the copy of backups off the server
+	"cloud.connect": true, "cloud.finish": true, "cloud.oauthstart": true, "cloud.oauthfinish": true, "cloud.disconnect": true, "cloud.enable": true, "cloud.sync": true, "cloud.fetch": true, // the copy of backups off the server
 	"cloud.configure": true,                                                                                                               // connects S3, B2, SFTP, WebDAV or FTP and tests it
 	"mail.enable":     true, "mail.disable": true, "mail.ssl": true, "mail.webmail": true, "mail.domainadd": true, "mail.domaindel": true, // the mail server and its domains
 	"mail.cfadd":  true,                                                                     // adds the DNS records of a mail domain to Cloudflare; it changes nothing on this machine but acts on an account, so one at a time
@@ -236,14 +245,14 @@ var writes = map[string]bool{
 	"wp.run":      true, // an action of the WordPress manager
 	"db.add":      true, "db.passwd": true, "db.remove": true, "db.remote": true, "db.settings": true,
 	"db.pma": true, "db.pmadrop": true, "db.pmaclean": true, // the temporary users of the database browser
-	"backup.create": true, "backup.restore": true, "backup.prune": true, "backup.keep": true,
+	"backup.create": true, "backup.restore": true, "backup.prune": true, "backup.keep": true, "backup.local": true,
 	"services.control": true, "services.install": true, "services.remove": true, "site.webmail": true,
 	"notify.test": true, "notify.off": true, "notify.hub": true, "notify.chat": true, "notify.rules": true, "notify.noderules": true, // the Telegram alerts
 	"notify.pair": true, "notify.noderemove": true, "notify.agent": true,
 	"panel.update": true, // replaces the program with a signed release (mpn update), in the background
 }
 
-var reads = map[string]bool{"port.status": true, "port.sshaddr": true, "notify.status": true, "audit.list": true, "audit.note": true, "mail.cfdetect": true, "site.list": true, "site.info": true, "site.log": true, "services.status": true, "site.sslinfo": true, "site.vhost": true, "site.cronlist": true, "site.bglist": true, "firewall.status": true, "security.status": true, "mail.status": true, "mail.records": true, "panel.sslinfo": true, "cloud.status": true, "cloud.list": true, "wp.status": true, "wp.search": true, "db.list": true, "db.remoteinfo": true, "db.settingsinfo": true, "backup.list": true, "backup.keepinfo": true, "panel.updatecheck": true}
+var reads = map[string]bool{"port.status": true, "port.sshaddr": true, "notify.status": true, "audit.list": true, "audit.note": true, "mail.cfdetect": true, "site.list": true, "site.info": true, "site.log": true, "services.status": true, "site.sslinfo": true, "site.vhost": true, "site.cronlist": true, "site.bglist": true, "firewall.status": true, "security.status": true, "mail.status": true, "mail.records": true, "panel.sslinfo": true, "cloud.status": true, "cloud.list": true, "wp.status": true, "wp.search": true, "db.list": true, "db.remoteinfo": true, "db.settingsinfo": true, "backup.list": true, "backup.keepinfo": true, "backup.localinfo": true, "panel.updatecheck": true}
 
 var versionRe = regexp.MustCompile(`^\d{1,4}\.\d{1,4}\.\d{1,4}$`)
 
@@ -460,6 +469,19 @@ func (r Request) Argv() ([]string, error) {
 			return nil, err
 		}
 		return []string{"cloud", "configure", "-apply"}, nil
+	case "cloud.oauthstart":
+		if r.CloudStorage == nil {
+			return nil, fmt.Errorf("no storage settings")
+		}
+		if _, err := cloudprov.CheckOAuthStart(*r.CloudStorage); err != nil {
+			return nil, err
+		}
+		return []string{"cloud", "oauth-start", "-apply"}, nil
+	case "cloud.oauthfinish":
+		if len(r.OAuthAnswer) < 1 || len(r.OAuthAnswer) > 4096 {
+			return nil, fmt.Errorf("paste the address or the code")
+		}
+		return []string{"cloud", "oauth-finish", "-apply"}, nil
 	case "cloud.finish":
 		return []string{"cloud", "finish", "-apply"}, nil
 	case "cloud.disconnect":
@@ -731,6 +753,19 @@ func (r Request) Argv() ([]string, error) {
 			return []string{"backup", "keep", "-site", r.Site, "-n", strconv.Itoa(r.Keep), "-apply"}, nil
 		}
 		return []string{"backup", "prune", "-site", r.Site, "-keep", strconv.Itoa(r.Keep), "-apply"}, nil
+	case "backup.local":
+		if err := requireSite(r.Site); err != nil {
+			return nil, err
+		}
+		if r.Keep < 0 || r.Keep > 365 {
+			return nil, fmt.Errorf("local must be between 0 and 365")
+		}
+		return []string{"backup", "local", "-site", r.Site, "-n", strconv.Itoa(r.Keep), "-apply"}, nil
+	case "backup.localinfo":
+		if err := requireSite(r.Site); err != nil {
+			return nil, err
+		}
+		return []string{"backup", "local", "-site", r.Site, "-json"}, nil
 	case "backup.keepinfo":
 		if err := requireSite(r.Site); err != nil {
 			return nil, err

@@ -40,7 +40,7 @@ const (
 var cloudLimits = []string{"-p", "MemoryMax=400M", "-p", "Nice=10", "-p", "IOSchedulingClass=idle", "-p", "CPUWeight=20"}
 
 func cloudUsage() {
-	fmt.Fprintln(os.Stderr, "usage: mpn cloud <status|providers|configure|connect|finish|disconnect|enable|sync|list|fetch> [flags]   (add -h for the flags)")
+	fmt.Fprintln(os.Stderr, "usage: mpn cloud <status|providers|configure|oauth-start|oauth-finish|connect|finish|disconnect|enable|sync|list|fetch> [flags]   (add -h for the flags)")
 	os.Exit(2)
 }
 
@@ -57,6 +57,7 @@ type cloudStatus struct {
 	Enabled   bool                  `json:"enabled"`
 	State     *cloudsync.State      `json:"state"`
 	Fetch     *cloudsync.FetchState `json:"fetch"`
+	OAuth     *cloudOAuthPending    `json:"oauth_pending,omitempty"`
 }
 
 type cloudPending struct {
@@ -157,6 +158,7 @@ func runCloud(args []string) {
 		if p, err := cloudsync.LoadPending(cloudsync.PendingFile); err == nil && !p.Expired(time.Now()) {
 			s.Pending = &cloudPending{UserCode: p.UserCode, URL: p.URL, Expires: p.Expires}
 		}
+		s.OAuth = loadOAuthView()
 		if *name != "" {
 			if !site.ValidName(*name) {
 				fail(fmt.Errorf("invalid site name %q", *name))
@@ -169,6 +171,10 @@ func runCloud(args []string) {
 			return
 		}
 		fmt.Printf("connected: %v %s\nsite enabled: %v\n", s.Connected, s.Where, s.Enabled)
+	case "oauth-start":
+		cloudOAuthStart(*apply)
+	case "oauth-finish":
+		cloudOAuthFinish(*apply)
 	case "connect":
 		raw, err := io.ReadAll(io.LimitReader(os.Stdin, 4<<10))
 		fail(err)
@@ -265,7 +271,7 @@ func cloudConfigure(apply bool) {
 	fail(os.MkdirAll(cloudScratch, 0o700))
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	fail(configureRclone(ctx, in))
+	fail(configureRclone(ctx, in, nil))
 	fail(installCloudDropIn())
 	saved, _ := cloudprov.LoadSaved(cloudprov.SettingsFile)
 	fmt.Printf("connected; the backups go to %s\n", describe(saved))
@@ -324,7 +330,7 @@ func cloudDisconnect() {
 		}
 	}
 	fail(runPlanQuiet(installer.Plan{{Name: "forget the connection", Actions: []installer.Action{
-		installer.Run("rm", "-f", cloudsync.ConfigFile, cloudsync.PendingFile, cloudprov.RcloneConfigFile, cloudprov.SettingsFile, cloudDropIn),
+		installer.Run("rm", "-f", cloudsync.ConfigFile, cloudsync.PendingFile, cloudprov.OAuthPendingFile, cloudprov.RcloneConfigFile, cloudprov.SettingsFile, cloudDropIn),
 		installer.Run("systemctl", "daemon-reload"),
 	}}}))
 	fmt.Println("disconnected; files already in the storage stay there")
@@ -402,6 +408,12 @@ func cloudSyncCmd(st *store.Store, name string, all bool, keep int, detach, appl
 			failed++
 		} else {
 			fmt.Printf("site %s: %d new, %d in the storage\n", s.Name, len(res.Uploaded), res.Present)
+			// Only after a copy that finished: older local backups go once their copy in the storage is verified.
+			if perr := pruneLocal(ctx, r, st, s.Name, keepFor(st, s.Name, keep)); perr != nil {
+				fmt.Fprintf(os.Stderr, "site %s: %v\n", s.Name, perr)
+				state.OK, state.Message = false, perr.Error()
+				failed++
+			}
 		}
 		b, _ := json.Marshal(state)
 		_ = st.SetSetting(cloudsync.StateKey(s.Name), string(b))

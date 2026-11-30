@@ -16,7 +16,7 @@ import (
 )
 
 func bgUsage() {
-	fmt.Fprintln(os.Stderr, "usage: mpn bg <list|add|set|remove|restart|sync> -site NAME [flags]   (sync also takes -all; add -h for the flags)")
+	fmt.Fprintln(os.Stderr, "usage: mpn bg <list|add|set|remove|restart|sync|limit> -site NAME [flags]   (sync also takes -all; limit takes -percent; add -h for the flags)")
 	os.Exit(2)
 }
 
@@ -43,9 +43,15 @@ func runBg(args []string) {
 	asJSON := fs.Bool("json", false, "list: print JSON")
 	all := fs.Bool("all", false, "sync: every site instead of -site")
 	apply := fs.Bool("apply", false, "change this machine (Linux, root); otherwise only check")
+	percent := fs.Int("percent", 0, "limit: the share of this server's memory, 10 to 90, that all the background services together may use; without it the current one is shown")
 	_ = fs.Parse(args[1:])
 	st := openStore(*db)
 	defer st.Close()
+	bgPercent = bgLoadPercent(st)
+	if sub == "limit" {
+		bgLimit(st, *percent, *apply)
+		return
+	}
 	if sub == "sync" {
 		bgSync(st, *siteName, *all, *apply)
 		return
@@ -257,7 +263,12 @@ func bgPlan(s site.Site, list []background.Service, sub string, id int64) (insta
 // bgSteps returns the actions that write the unit files of the services of a site, and the actions that start, stop or enable
 // them. The caller runs the daemon-reload between the two groups, so a restarted unit reads the file that was just written.
 func bgSteps(s site.Site, list []background.Service) (writes, runs []installer.Action, err error) {
+	if a, ok := bgSliceAction(); ok {
+		writes = append(writes, a)
+	}
+	limit := bgDefaultLimitMB()
 	for _, v := range list {
+		v.LimitMB = limit
 		content, err := background.Unit(s, v)
 		if err != nil {
 			return nil, nil, err

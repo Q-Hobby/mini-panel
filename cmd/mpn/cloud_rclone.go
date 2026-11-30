@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"time"
 
 	"mpn/internal/cloudprov"
 	"mpn/internal/cloudsync"
@@ -28,7 +29,7 @@ func openRclone(ctx context.Context, saved cloudprov.Saved) (cloudsync.Remote, c
 }
 
 // configureRclone writes the remote to a file of its own and tests it there; only a remote that works replaces the real one.
-func configureRclone(ctx context.Context, in cloudprov.Settings) error {
+func configureRclone(ctx context.Context, in cloudprov.Settings, extras map[string]string) error {
 	trial := remote.ConfigFile + ".new"
 	trialSettings := remote.SettingsFile + ".new"
 	defer os.Remove(trial)
@@ -39,6 +40,9 @@ func configureRclone(ctx context.Context, in cloudprov.Settings) error {
 		return err
 	}
 	if err := remote.Write(in, trialSettings); err != nil {
+		return err
+	}
+	if err := remote.WriteExtras(in.Type, extras); err != nil {
 		return err
 	}
 	r, err := remote.Open(ctx, cloudprov.Root(in.Bucket, in.Folder))
@@ -52,4 +56,12 @@ func configureRclone(ctx context.Context, in cloudprov.Settings) error {
 		return err
 	}
 	return os.Rename(trialSettings, remote.SettingsFile)
+}
+
+func oauthBegin(ctx context.Context, in cloudprov.Settings, now time.Time) (cloudprov.OAuthPending, error) {
+	return remote.OAuthBegin(ctx, in, now)
+}
+
+func oauthEnd(ctx context.Context, p cloudprov.OAuthPending, answer string) (cloudprov.Settings, map[string]string, error) {
+	return remote.OAuthEnd(ctx, p, answer)
 }

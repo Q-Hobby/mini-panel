@@ -52,7 +52,8 @@ func Setup(ctx context.Context, configPath string) (context.Context, error) {
 	ci.Checkers = 2
 	ci.BufferSize = 16 << 20
 	ci.LowLevelRetries = 10
-	ci.LogLevel = fs.LogLevelNotice
+	ci.LogLevel = fs.LogLevelError // a notice such as the retiring shared client id would land in the JSON the panel reads
+	fs.GetConfig(context.Background()).LogLevel = fs.LogLevelError // fs.Logf reads the global one, not the one in ctx
 	return ctx, nil
 }
 

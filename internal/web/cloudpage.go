@@ -17,6 +17,13 @@ type cloudPendingView struct {
 	Expires  int64  `json:"expires"`
 }
 
+type cloudOAuthPendingView struct {
+	Type      string `json:"type"`
+	URL       string `json:"url"`
+	CodeShown bool   `json:"code_shown"`
+	Expires   int64  `json:"expires"`
+}
+
 type cloudStateView struct {
 	At       int64  `json:"at"`
 	OK       bool   `json:"ok"`
@@ -27,14 +34,15 @@ type cloudStateView struct {
 
 // cloudView is what the card "Off-site backup" of the Backups tab draws; the first fields are the answer of "mpn cloud status".
 type cloudView struct {
-	Connected bool              `json:"connected"`
-	Kind      string            `json:"kind"` // "gdrive", or the type of the storage such as "s3"
-	Email     string            `json:"email"`
-	Where     string            `json:"where"`
-	Pending   *cloudPendingView `json:"pending"`
-	Enabled   bool              `json:"enabled"`
-	State     *cloudStateView   `json:"state"`
-	Fetch     *cloudFetchView   `json:"fetch"`
+	Connected    bool                   `json:"connected"`
+	Kind         string                 `json:"kind"` // "gdrive", or the type of the storage such as "s3"
+	Email        string                 `json:"email"`
+	Where        string                 `json:"where"`
+	Pending      *cloudPendingView      `json:"pending"`
+	OAuthPending *cloudOAuthPendingView `json:"oauth_pending"`
+	Enabled      bool                   `json:"enabled"`
+	State        *cloudStateView        `json:"state"`
+	Fetch        *cloudFetchView        `json:"fetch"`
 
 	Forms       []cloudForm `json:"-"`
 	KindName    string      `json:"-"` // the name of a storage generated from rclone's list, which has no translation
@@ -43,6 +51,7 @@ type cloudView struct {
 	Error       string      `json:"-"`
 	AtText      string      `json:"-"`
 	ExpiresText string      `json:"-"`
+	OAuthName   string      `json:"-"` // the storage being signed in to
 	StateMsg    string      `json:"-"`
 	Revoked     bool        `json:"-"` // Google no longer accepts the saved permission
 }
@@ -57,6 +66,7 @@ type cloudForm struct {
 	Name, Desc string
 	Generated  bool
 	Search     string // what the search box of the list matches, in lower case
+	OAuth      bool   // the panel signs in through the browser of the person
 }
 
 // providerNames tidies the names rclone gives some backends: lower case, a list of other brands, or a long explanation.
@@ -97,7 +107,7 @@ var placeholders = map[string]string{
 func cloudForms() []cloudForm {
 	out := make([]cloudForm, 0, len(cloudprov.Providers))
 	for _, p := range cloudprov.Providers {
-		f := cloudForm{Type: p.Type, Bucket: p.Bucket, Generated: p.Generated, Desc: "cld.kind." + p.Type + ".d"}
+		f := cloudForm{Type: p.Type, Bucket: p.Bucket, Generated: p.Generated, Desc: "cld.kind." + p.Type + ".d", OAuth: cloudprov.OAuthSupported(p.Type)}
 		if p.Generated {
 			f.Name, f.Desc = providerName(p), "cld.gen.d"
 			if p.OAuth {
@@ -128,6 +138,8 @@ func (s *Server) cloudRoutes(mux routeMux) {
 	mux.HandleFunc("POST /sites/{name}/cloud/connect", s.auth(s.cloudConnect))
 	mux.HandleFunc("POST /sites/{name}/cloud/configure", s.auth(s.cloudConfigure))
 	mux.HandleFunc("POST /sites/{name}/cloud/finish", s.auth(s.cloudFinish))
+	mux.HandleFunc("POST /sites/{name}/cloud/oauth/start", s.auth(s.cloudOAuthStart))
+	mux.HandleFunc("POST /sites/{name}/cloud/oauth/finish", s.auth(s.cloudOAuthFinish))
 	mux.HandleFunc("POST /sites/{name}/cloud/enable", s.auth(s.cloudEnable))
 	mux.HandleFunc("POST /sites/{name}/cloud/sync", s.auth(s.cloudSync))
 	mux.HandleFunc("POST /sites/{name}/cloud/disconnect", s.auth(s.cloudDisconnect))
@@ -151,7 +163,7 @@ func (s *Server) loadCloudText(T translator, siteName string) *cloudView {
 	if v.Where == "" && v.Kind == "gdrive" {
 		v.Where = "Google Drive: " + cloudprov.RootName
 	}
-	if !v.Connected && v.Pending == nil {
+	if !v.Connected && v.Pending == nil && v.OAuthPending == nil {
 		v.Forms = cloudForms()
 	}
 	if p, ok := cloudprov.Find(v.Kind); ok && p.Generated {
@@ -159,6 +171,12 @@ func (s *Server) loadCloudText(T translator, siteName string) *cloudView {
 	}
 	if v.Pending != nil {
 		v.ExpiresText = time.Unix(v.Pending.Expires, 0).Local().Format("15:04")
+	}
+	if o := v.OAuthPending; o != nil {
+		v.ExpiresText = time.Unix(o.Expires, 0).Local().Format("15:04")
+		if p, ok := cloudprov.Find(o.Type); ok {
+			v.OAuthName = providerName(p)
+		}
 	}
 	if v.State != nil {
 		v.AtText = time.Unix(v.State.At, 0).Local().Format("02/01/2006 15:04")
@@ -188,20 +206,30 @@ var cloudRefusals = []struct{ marker, key string }{
 
 // cloudAction runs one operation of the card and shows its result on the Backups tab, with the sentence for each known refusal.
 func (s *Server) cloudAction(w http.ResponseWriter, r *http.Request, ss webauth.Session, title string, build func(name string) (ctl.Request, string)) {
+	s.cloudRun(w, r, ss, title, false, build)
+}
+
+// cloudRun runs one action. With back set, a success goes straight back to the tab: the person only needs to see the result when
+// something failed. The title names the website only when its text has a place for it.
+func (s *Server) cloudRun(w http.ResponseWriter, r *http.Request, ss webauth.Session, title string, back bool, build func(name string) (ctl.Request, string)) {
 	T := translatorForWriter(w)
 	row, status, msg := s.findSiteText(T, r.PathValue("name"))
 	if status != 0 {
 		http.Error(w, msg, status)
 		return
 	}
-	back := siteTab(row.Name, "backups")
+	tab := siteTab(row.Name, "backups")
 	req, problem := build(row.Name)
 	if problem != "" {
-		s.refuseTo(w, ss, back, T("cld.fail"), problem)
+		s.refuseTo(w, ss, tab, T("cld.fail"), problem)
 		return
 	}
-	res := s.runText(r, T, T(title, row.Name), req)
-	res.Back = back
+	label := T(title, row.Name)
+	if back {
+		label = T(title)
+	}
+	res := s.runText(r, T, label, req)
+	res.Back = tab
 	if !res.OK {
 		for _, x := range cloudRefusals {
 			if strings.Contains(res.Output, x.marker) {
@@ -209,6 +237,10 @@ func (s *Server) cloudAction(w http.ResponseWriter, r *http.Request, ss webauth.
 				break
 			}
 		}
+	}
+	if back && res.OK {
+		http.Redirect(w, r, tab, http.StatusSeeOther)
+		return
 	}
 	s.finish(w, r, res)
 }
@@ -265,4 +297,38 @@ func (s *Server) cloudSync(w http.ResponseWriter, r *http.Request, ss webauth.Se
 
 func (s *Server) cloudDisconnect(w http.ResponseWriter, r *http.Request, ss webauth.Session) {
 	s.cloudAction(w, r, ss, "act.cld.disconnect", func(string) (ctl.Request, string) { return ctl.Request{Op: "cloud.disconnect"}, "" })
+}
+
+// cloudOAuthStart begins the sign-in to a storage through the browser of the person. An app of their own is optional.
+func (s *Server) cloudOAuthStart(w http.ResponseWriter, r *http.Request, ss webauth.Session) {
+	T := translatorForWriter(w)
+	s.cloudRun(w, r, ss, "act.cld.oauthstart", true, func(string) (ctl.Request, string) {
+		p, ok := cloudprov.Find(r.PostFormValue("type"))
+		if !ok || !cloudprov.OAuthSupported(p.Type) {
+			return ctl.Request{}, T("cld.err.settings")
+		}
+		in := cloudprov.Settings{Type: p.Type, Values: map[string]string{}}
+		for _, f := range p.Fields {
+			if v := strings.TrimSpace(r.PostFormValue("v_" + f.Key)); v != "" && f.Key != "token" {
+				in.Values[f.Key] = v
+			}
+		}
+		clean, err := cloudprov.CheckOAuthStart(in)
+		if err != nil {
+			return ctl.Request{}, T("cld.err.settings.d", err.Error())
+		}
+		return ctl.Request{Op: "cloud.oauthstart", CloudStorage: &clean}, ""
+	})
+}
+
+// cloudOAuthFinish takes the address or the code the person pasted and connects the storage.
+func (s *Server) cloudOAuthFinish(w http.ResponseWriter, r *http.Request, ss webauth.Session) {
+	T := translatorForWriter(w)
+	s.cloudRun(w, r, ss, "act.cld.oauthfinish", true, func(string) (ctl.Request, string) {
+		answer := strings.TrimSpace(r.PostFormValue("answer"))
+		if answer == "" || len(answer) > 4096 || strings.ContainsAny(answer, " \r\n\t") {
+			return ctl.Request{}, T("cld.err.settings")
+		}
+		return ctl.Request{Op: "cloud.oauthfinish", OAuthAnswer: answer}, ""
+	})
 }
